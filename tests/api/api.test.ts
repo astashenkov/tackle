@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Activity, Attachment, Comment, Notification, Snapshot, Sprint, Task, TelegramSettings } from '../../shared/types';
 import { createApp } from '../../server/app';
-import { archiveDoneTasks, nextMonthStart, scheduleArchive } from '../../server/archive';
+import { archiveClosedTasks, nextMonthStart, scheduleArchive } from '../../server/archive';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -823,27 +823,28 @@ describe('archive', () => {
   }
   const synced = async (id: string) => (await admin.get<Snapshot>('/sync')).data.tasks.find((x) => x.id === id)!;
 
-  test('on the 1st, everything finished last month leaves the Done column', async () => {
+  test('on the 1st, everything closed last month leaves the Done and Canceled columns', async () => {
     const october = await doneTask('Shipped in October', at(2026, 10, 15));
     const lastMinute = await doneTask('Shipped on Halloween night', at(2026, 10, 31, 23, 59));
     const november = await doneTask('Shipped on the 1st', at(2026, 11, 1, 0, 0));
     const canceled = await doneTask('Dropped in October', at(2026, 10, 10), { statusId: status('Canceled') });
+    const canceledLater = await doneTask('Dropped in November', at(2026, 11, 2), { statusId: status('Canceled') });
     const open = (await admin.post<Task>('/tasks', { projectId: snap.projects[0].id, title: 'Still going', statusId: status('In Progress') })).data;
     const deleted = await doneTask('Deleted', at(2026, 10, 3));
     await admin.post('/tasks/delete', { ids: [deleted.id] });
     const events: { type: string; data: Task }[] = [];
     hub.add({ userId: 'observer', clientId: 'observer', send: (p) => events.push(JSON.parse(p)) });
 
-    assert.deepEqual(archiveDoneTasks(ctx, at(2026, 10, 31, 23, 59, 59)), [], 'nothing moves while the month is still on');
+    assert.deepEqual(archiveClosedTasks(ctx, at(2026, 10, 31, 23, 59, 59)), [], 'nothing moves while the month is still on');
     const firstOfMonth = at(2026, 11, 1, 0, 0, 1);
-    assert.deepEqual(archiveDoneTasks(ctx, firstOfMonth), [october.id, lastMinute.id]);
+    assert.deepEqual(archiveClosedTasks(ctx, firstOfMonth), [canceled.id, october.id, lastMinute.id]);
 
-    assert.equal((await synced(october.id)).archivedAt, firstOfMonth);
-    assert.equal((await synced(lastMinute.id)).archivedAt, firstOfMonth);
-    for (const t of [november, canceled, open]) assert.equal((await synced(t.id)).archivedAt, null, t.title);
+    for (const t of [canceled, october, lastMinute]) assert.equal((await synced(t.id)).archivedAt, firstOfMonth, t.title);
+    for (const t of [november, canceledLater, open]) assert.equal((await synced(t.id)).archivedAt, null, t.title);
     assert.deepEqual(
       events.map((e) => [e.type, e.data.id, e.data.archivedAt]),
       [
+        ['task.upsert', canceled.id, firstOfMonth],
         ['task.upsert', october.id, firstOfMonth],
         ['task.upsert', lastMinute.id, firstOfMonth],
       ],
@@ -852,19 +853,20 @@ describe('archive', () => {
     const { activity } = (await admin.get<{ activity: Activity[] }>(`/tasks/${october.id}/timeline`)).data;
     assert.deepEqual(activity.map((a) => [a.kind, a.actorId]), [['created', snap.me.id], ['archived', null]]);
 
-    assert.deepEqual(archiveDoneTasks(ctx, at(2026, 11, 20)), [], 'running again during the month changes nothing');
+    assert.deepEqual(archiveClosedTasks(ctx, at(2026, 11, 20)), [], 'running again during the month changes nothing');
     assert.equal((await synced(october.id)).archivedAt, firstOfMonth);
-    assert.deepEqual(archiveDoneTasks(ctx, at(2026, 12, 1)), [november.id], 'next month it is November’s turn');
+    assert.deepEqual(archiveClosedTasks(ctx, at(2026, 12, 1)), [november.id, canceledLater.id], 'next month it is November’s turn');
   });
 
   test('a task taken out of Done comes back from the archive', async () => {
     const task = await doneTask('Needs another look', at(2026, 9, 20));
-    archiveDoneTasks(ctx, at(2026, 10, 1));
+    archiveClosedTasks(ctx, at(2026, 10, 1));
 
-    // Editing an archived task, or moving it to another "done" status, keeps it in the archive.
+    // Editing an archived task, or moving it to another closed status, keeps it in the archive.
     assert.ok((await admin.patch<Task>(`/tasks/${task.id}`, { priority: 1 })).data.archivedAt);
     const shipped = (await admin.post('/statuses', { name: 'Shipped', category: 'completed' })).data;
     assert.ok((await admin.patch<Task>(`/tasks/${task.id}`, { statusId: shipped.id })).data.archivedAt);
+    assert.ok((await admin.patch<Task>(`/tasks/${task.id}`, { statusId: status('Canceled') })).data.archivedAt);
 
     const reopened = (await admin.patch<Task>(`/tasks/${task.id}`, { statusId: status('In Progress') })).data;
     assert.equal(reopened.archivedAt, null);
@@ -873,8 +875,8 @@ describe('archive', () => {
     // Done once more, it stays on the board until its new month is over.
     const redone = (await admin.patch<Task>(`/tasks/${task.id}`, { statusId: status('Done') })).data;
     assert.equal(redone.archivedAt, null);
-    assert.deepEqual(archiveDoneTasks(ctx, redone.completedAt!), []);
-    assert.deepEqual(archiveDoneTasks(ctx, nextMonthStart(redone.completedAt!)), [task.id]);
+    assert.deepEqual(archiveClosedTasks(ctx, redone.completedAt!), []);
+    assert.deepEqual(archiveClosedTasks(ctx, nextMonthStart(redone.completedAt!)), [task.id]);
   });
 
   test('the whole Done column goes, running sprints included; the sprint still counts its work', async () => {
@@ -884,26 +886,27 @@ describe('archive', () => {
     const inSprint = await doneTask('Sprint work', at(2026, 10, 25), { sprintId: sprint.id, estimate: 3 });
     const outside = await doneTask('Other work', at(2026, 10, 26));
 
-    assert.deepEqual(archiveDoneTasks(ctx, at(2026, 11, 1)), [inSprint.id, outside.id]);
+    assert.deepEqual(archiveClosedTasks(ctx, at(2026, 11, 1)), [inSprint.id, outside.id]);
     assert.equal((await synced(inSprint.id)).sprintId, sprint.id, 'archived work stays in its sprint');
     const res = await admin.post(`/sprints/${sprint.id}/complete`, { moveTo: 'backlog' });
     assert.deepEqual(res.data.sprint.stats, { total: 1, completed: 1, points: 3, completedPoints: 3 });
   });
 
-  test('anyone can move done tasks to the archive right away', async () => {
+  test('anyone can move done and canceled tasks to the archive right away', async () => {
     const maria = await invite('Maria', 'maria@example.com');
     const today = await doneTask('Finished today', Date.now());
     const earlier = await doneTask('Finished earlier', Date.now() - 60_000);
+    const dropped = await doneTask('Dropped today', Date.now(), { statusId: status('Canceled') });
     const open = (await admin.post<Task>('/tasks', { projectId: snap.projects[0].id, title: 'Still going', statusId: status('In Progress') })).data;
     const events: { type: string; origin: string; data: Task }[] = [];
     hub.add({ userId: 'observer', clientId: 'observer', send: (p) => events.push(JSON.parse(p)) });
 
-    const res = await maria.req<Task[]>('POST', '/tasks/archive', { ids: [today.id, earlier.id, open.id, 'missingTask0001'] }, { 'x-client-id': 'tab-1' });
+    const res = await maria.req<Task[]>('POST', '/tasks/archive', { ids: [today.id, earlier.id, dropped.id, open.id, 'missingTask0001'] }, { 'x-client-id': 'tab-1' });
     assert.equal(res.status, 200);
-    assert.deepEqual(res.data.map((x) => x.id), [today.id, earlier.id], 'only done tasks move');
+    assert.deepEqual(res.data.map((x) => x.id), [today.id, earlier.id, dropped.id], 'only done and canceled tasks move');
     assert.ok(res.data.every((x) => x.archivedAt));
     assert.equal((await synced(open.id)).archivedAt, null);
-    assert.deepEqual(events.map((e) => [e.type, e.data.id, e.origin]), [['task.upsert', today.id, 'tab-1'], ['task.upsert', earlier.id, 'tab-1']]);
+    assert.deepEqual(events.map((e) => [e.type, e.data.id, e.origin]), [['task.upsert', today.id, 'tab-1'], ['task.upsert', earlier.id, 'tab-1'], ['task.upsert', dropped.id, 'tab-1']]);
     const mariaId = (await maria.get<Snapshot>('/sync')).data.me.id;
     const { activity } = (await admin.get<{ activity: Activity[] }>(`/tasks/${today.id}/timeline`)).data;
     assert.deepEqual(activity.map((a) => [a.kind, a.actorId]), [['created', snap.me.id], ['archived', mariaId]]);

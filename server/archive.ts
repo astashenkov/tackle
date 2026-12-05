@@ -26,17 +26,20 @@ function moveToArchive(ctx: Ctx, ids: string[], actorId: string | null, at: numb
   }
 }
 
+/** Done and canceled tasks: the ones the archive takes. */
+const CLOSED = "s.category IN ('completed', 'canceled')";
+
 /**
- * Moves done tasks to the archive once the month they were finished in is over, so the Done
- * column only holds this month's work. Returns the ids of the archived tasks.
+ * Moves done and canceled tasks to the archive once the month they were closed in is over, so the
+ * Done and Canceled columns only hold this month's work. Returns the ids of the archived tasks.
  */
-export function archiveDoneTasks(ctx: Ctx, at = now()): string[] {
+export function archiveClosedTasks(ctx: Ctx, at = now()): string[] {
   const { db } = ctx;
   return db.tx(() => {
     const ids = db
       .all<{ id: string }>(
         `SELECT t.id FROM tasks t JOIN statuses s ON s.id = t.status_id
-         WHERE s.category = 'completed' AND t.archived_at IS NULL AND t.deleted_at IS NULL
+         WHERE ${CLOSED} AND t.archived_at IS NULL AND t.deleted_at IS NULL
            AND COALESCE(t.completed_at, t.updated_at) < ?
          ORDER BY t.completed_at`,
         monthStart(at),
@@ -48,19 +51,19 @@ export function archiveDoneTasks(ctx: Ctx, at = now()): string[] {
   });
 }
 
-/** Moves the given tasks to the archive right away, however recently they were finished. Only done tasks move. */
+/** Moves the given tasks to the archive right away, however recently they were closed. Only done and canceled tasks move. */
 export function archiveTasks(ctx: Ctx, user: User, ids: string[], origin = ''): Task[] {
   const { db } = ctx;
   return db.tx(() => {
-    const done = ids.filter((taskId) =>
+    const closed = ids.filter((taskId) =>
       db.get(
         `SELECT 1 FROM tasks t JOIN statuses s ON s.id = t.status_id
-         WHERE t.id = ? AND s.category = 'completed' AND t.archived_at IS NULL AND t.deleted_at IS NULL`,
+         WHERE t.id = ? AND ${CLOSED} AND t.archived_at IS NULL AND t.deleted_at IS NULL`,
         taskId,
       ),
     );
-    moveToArchive(ctx, done, user.id, now(), origin);
-    return done.map((taskId) => loadTask(db, taskId)!);
+    moveToArchive(ctx, closed, user.id, now(), origin);
+    return closed.map((taskId) => loadTask(db, taskId)!);
   });
 }
 
@@ -73,10 +76,10 @@ export function scheduleArchive(ctx: Ctx): () => void {
   let timer: ReturnType<typeof setTimeout>;
   const run = () => {
     try {
-      const archived = archiveDoneTasks(ctx);
-      if (archived.length) console.log(`Moved ${archived.length} done task(s) to the archive`);
+      const archived = archiveClosedTasks(ctx);
+      if (archived.length) console.log(`Moved ${archived.length} done or canceled task(s) to the archive`);
     } catch (err) {
-      console.error('Archiving done tasks failed', err);
+      console.error('Archiving closed tasks failed', err);
     }
     const t = now();
     timer = setTimeout(run, Math.min(nextMonthStart(t) - t + 1000, HOUR));

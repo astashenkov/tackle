@@ -43,7 +43,7 @@ export interface ViewContext {
 
 /**
  * Canceled tasks older than this are hidden in "recent" mode so boards don't grow forever.
- * Done tasks stay until they are moved to the archive on the 1st of the next month.
+ * Done tasks stay until they are moved to the archive on the 1st of the next month (canceled ones go there too).
  */
 export const RECENT_MS = 14 * 86_400_000;
 

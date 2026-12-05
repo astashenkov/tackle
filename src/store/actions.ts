@@ -66,7 +66,7 @@ export function applyPatch(task: Task, p: TaskPatch): Task {
     const to = statuses.value[p.statusId]?.category;
     if (to && CLOSED_CATEGORIES.has(to) && !(from && CLOSED_CATEGORIES.has(from))) next.completedAt = Date.now();
     if (to && !CLOSED_CATEGORIES.has(to)) next.completedAt = null;
-    if (to && to !== 'completed') next.archivedAt = null;
+    if (to && !CLOSED_CATEGORIES.has(to)) next.archivedAt = null;
     if (to === 'started' && !next.startedAt) next.startedAt = Date.now();
   }
   if (p.labelIds || p.addLabelIds || p.removeLabelIds) {
@@ -156,7 +156,7 @@ export async function deleteTasks(ids: ID[]) {
   }
 }
 
-/** Moves done tasks to the archive right away instead of waiting for the 1st. */
+/** Moves done and canceled tasks to the archive right away instead of waiting for the 1st. */
 export async function archiveTasks(ids: ID[]) {
   const before = ids.map((id) => tasks.value[id]).filter(Boolean);
   if (!before.length) return;

@@ -222,7 +222,7 @@ const en = {
   'empty.myText': 'Tasks appear here as soon as they are assigned to you, sent to you for review or created by you.',
 
   'archive.emptyTitle': 'Nothing archived yet',
-  'archive.emptyText': 'Done tasks move here on the 1st of every month, so the board only shows what was finished this month.',
+  'archive.emptyText': 'Done and canceled tasks move here on the 1st of every month, so the board only shows what was closed this month.',
   'archive.move': 'Move to the archive',
   'archive.confirmTitle': { one: 'Move {count} task to the archive?', other: 'Move {count} tasks to the archive?' },
   'archive.confirmText': 'You’ll find them in the project’s Archive. Changing a task’s status brings it back to the board.',

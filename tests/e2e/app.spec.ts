@@ -275,11 +275,12 @@ test('paste and drop files, refuse big ones, use the command menu', async ({ pag
   await expect(page.locator('.card, .row', { hasText: 'Session expires too early on Safari' }).locator('.chip.static', { hasText: '4' })).toBeVisible();
 });
 
-test('done tasks from past months wait in the archive', async ({ page }) => {
+test('done and canceled tasks from past months wait in the archive', async ({ page }) => {
   await login(page);
   await page.goto('/p/WEB/board');
   await expect(page.locator('.board')).toBeVisible();
   await expect(page.locator('.card', { hasText: 'Set up error tracking' })).toHaveCount(0);
+  await expect(page.locator('.card', { hasText: 'Legacy CSV importer' })).toHaveCount(0);
 
   await page.locator('.page-header .tab', { hasText: 'Archive' }).click();
   await expect(page).toHaveURL(/\/p\/WEB\/archive$/);
@@ -287,6 +288,7 @@ test('done tasks from past months wait in the archive', async ({ page }) => {
   await expect(row).toBeVisible();
   await expect(page.locator('.group', { has: row }).locator('.group-name')).toHaveText(/^[A-Z][a-z]+ \d{4}$/);
   await expect(page.locator('.row', { hasText: 'Flaky sign-in test on CI' })).toBeVisible();
+  await expect(page.locator('.row', { hasText: 'Legacy CSV importer' })).toBeVisible();
 
   // An archived task says so; reopening it brings it back to the board.
   await row.click();
@@ -321,4 +323,20 @@ test('done tasks from past months wait in the archive', async ({ page }) => {
   await page.locator('.page-header .tab', { hasText: 'Archive' }).click();
   await row.click();
   await expect(page.locator('.timeline .activity', { hasText: 'moved the task to the archive' })).toContainText('Alex Morgan');
+
+  // The Canceled column is archived by hand the same way.
+  await page.keyboard.press('Escape');
+  await page.locator('.page-header .tab', { hasText: 'Board' }).click();
+  await page.locator('.card', { hasText: 'Session expires too early on Safari' }).first().click();
+  await page.keyboard.press('s');
+  await page.locator('.picker-input').fill('canceled');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  const canceled = column(page, 'Canceled');
+  await expect(canceled.locator('.card', { hasText: 'Session expires too early on Safari' })).toBeVisible();
+  await canceled.locator('button[title="Move to the archive"]').click();
+  await page.locator('.modal button.primary').click();
+  await expect(canceled.locator('.card', { hasText: 'Session expires too early on Safari' })).toHaveCount(0);
+  await page.locator('.page-header .tab', { hasText: 'Archive' }).click();
+  await expect(page.locator('.row', { hasText: 'Session expires too early on Safari' })).toBeVisible();
 });
