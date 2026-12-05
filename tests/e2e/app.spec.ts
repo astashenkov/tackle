@@ -155,6 +155,8 @@ test('edit the description with markdown checklists', async ({ page }) => {
   // An open task: done ones from last month are in the archive on the first days of a month.
   await page.goto('/p/WEB/list?task=WEB-17');
   await expect(page.locator('.panel .panel-title')).toHaveValue('Saved filters on the reports page');
+  const copy = page.locator('.panel button[title="Copy description"]');
+  await expect(copy).toBeDisabled();
   await page.locator('.panel .description').click();
   // The editor takes focus right after it mounts; typing earlier would trigger shortcuts.
   await expect(page.locator('.panel .description textarea')).toBeFocused();
@@ -167,6 +169,12 @@ test('edit the description with markdown checklists', async ({ page }) => {
   await page.reload();
   await expect(page.locator('.panel .description li.done')).toHaveText('Save the filters');
   await expect(page.locator('.row', { hasText: 'Saved filters on the reports page' }).locator('.chip.static', { hasText: '/' })).toHaveText('1/2');
+
+  // The description copies as written, Markdown included.
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await copy.click();
+  await expect(page.locator('.toast', { hasText: 'Description copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Steps:\n\n- [x] Save the filters\n- [ ] List saved filters');
 });
 
 test('ask a teammate for review and attach files', async ({ page, browser }) => {
