@@ -6,6 +6,7 @@ import {
   CalendarClock,
   ChevronRight,
   CircleSlash,
+  Copy,
   GitBranch,
   Hash,
   Link2,
@@ -55,6 +56,9 @@ export async function copyText(text: string, message: string) {
     toast(text);
   }
 }
+
+/** Copies the description as it was written, Markdown included, so it pastes back unchanged. */
+const copyDescription = (task: Task) => copyText(task.description, t('toast.descriptionCopied'));
 
 export const taskUrl = (task: Task) => `${window.location.origin}/t/${taskRef(task)}`;
 export const branchName = (task: Task) => `${taskRef(task).toLowerCase()}-${slugify(task.title)}`;
@@ -531,12 +535,14 @@ function moreMenu(anchor: Element, task: Task) {
       { id: 'link', label: t('task.copyLink'), icon: <Link2 size={14} /> },
       { id: 'ref', label: t('task.copyRef'), icon: <Hash size={14} />, hint: taskRef(task) },
       { id: 'branch', label: t('task.copyBranch'), icon: <GitBranch size={14} /> },
+      ...(task.description.trim() ? [{ id: 'description', label: t('task.copyDescription'), icon: <Copy size={14} /> }] : []),
       { id: 'delete', label: t('task.delete'), icon: <Trash2 size={14} />, danger: true },
     ],
     onSelect: (id) => {
       if (id === 'link') void copyText(taskUrl(task), t('toast.linkCopied'));
       if (id === 'ref') void copyText(taskRef(task), t('toast.copied'));
       if (id === 'branch') void copyText(branchName(task), t('toast.branchCopied'));
+      if (id === 'description') void copyDescription(task);
       if (id === 'delete') {
         closeTaskPanel();
         void deleteTasks([task.id]);
@@ -663,6 +669,9 @@ export function TaskPanel() {
         </button>
         <button class="icon-btn" title={t('task.copyBranch')} onClick={() => copyText(branchName(task), t('toast.branchCopied'))}>
           <GitBranch size={16} />
+        </button>
+        <button class="icon-btn" title={t('task.copyDescription')} disabled={!task.description.trim()} onClick={() => copyDescription(task)}>
+          <Copy size={16} />
         </button>
         <button class="icon-btn" title={t('attach.add')} onClick={() => attachFiles(task.id)}>
           <Paperclip size={16} />

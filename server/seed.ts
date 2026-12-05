@@ -269,6 +269,7 @@ Related: WEB-14. cc @maria`,
     ['Password reset emails', 'ivan', 2, ['Feature', 'Backend'], -52],
     ['Flaky sign-in test on CI', 'maria', 1, ['Bug'], -64],
   ] as const) add('WEB', { title, s: 'Done', a, e, l: [...l], p: 3, done });
+  add('WEB', { title: 'Legacy CSV importer', s: 'Canceled', p: 4, l: ['Tech debt'], done: -47 });
   add('MOB', { title: 'App Store screenshots', s: 'Done', p: 3, a: 'sofia', e: 2, l: ['Design'], done: -41 });
 
   // Comments & notifications on the headline task

@@ -1,5 +1,6 @@
 import { useMemo } from 'preact/hooks';
 import { Columns3, List, MoreHorizontal, Pencil, Archive, Plus, Timer, Inbox as InboxIcon } from 'lucide-preact';
+import { CLOSED_CATEGORIES } from '../../shared/constants';
 import type { Project, Task } from '../../shared/types';
 import { t } from '../lib/i18n';
 import { navigate } from '../lib/router';
@@ -98,7 +99,7 @@ function TasksView({ project, view }: { project: Project; view: 'board' | 'list'
   const [state, update] = useViewState(`${project.id}:${view}`, DEFAULTS[view]);
   const all = taskList.value;
   const projectTasks = useMemo(() => all.filter((x) => x.projectId === project.id), [all, project.id]);
-  // Done tasks from past months live in the archive, not here.
+  // Done and canceled tasks from past months live in the archive, not here.
   const current = useMemo(() => projectTasks.filter((x) => !x.archivedAt), [projectTasks]);
   const ctx = viewContext(project.id);
   const filtered = filterTasks(current, state.filters, state.display, ctx);
@@ -138,7 +139,7 @@ function TasksView({ project, view }: { project: Project; view: 'board' | 'list'
             viewKey={`${project.id}:list:${groupBy}`}
             showSprint={groupBy !== 'sprint'}
             renderGroupActions={(g) =>
-              g.kind === 'status' && statuses.value[g.key]?.category === 'completed' && g.tasks.length > 0 ? <ArchiveButton ids={g.tasks.map((x) => x.id)} /> : null
+              g.kind === 'status' && statuses.value[g.key] && CLOSED_CATEGORIES.has(statuses.value[g.key].category) && g.tasks.length > 0 ? <ArchiveButton ids={g.tasks.map((x) => x.id)} /> : null
             }
           />
           {!filtered.length && <div class="no-results">{t('empty.noMatches')}</div>}
