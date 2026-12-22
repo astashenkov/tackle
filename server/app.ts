@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 import { compress } from 'hono/compress';
 import { streamSSE } from 'hono/streaming';
 import { serveStatic } from '@hono/node-server/serve-static';
-import { requireUser, type AppEnv } from './auth';
+import { isTokenLive, requireUser, type AppEnv } from './auth';
 import { config } from './config';
 import type { DB } from './db';
 import { EventHub } from './events';
@@ -17,6 +17,7 @@ import { authRoutes } from './api/auth';
 import { taskRoutes } from './api/tasks';
 import { sprintRoutes } from './api/sprints';
 import { telegramRoutes } from './api/telegram';
+import { tokenRoutes } from './api/tokens';
 import { workspaceRoutes } from './api/workspace';
 
 export interface AppOptions {
@@ -91,6 +92,9 @@ export function createApp({ db, publicDir, attachmentsDir, maxUploadBytes, teleg
   api.get('/events', (c) => {
     const user = c.get('user');
     const clientId = c.get('clientId');
+    const token = c.get('token');
+    // A revoked or expired token ends the stream it opened, before anything else is sent.
+    const allowed = () => !token || isTokenLive(db, token.id);
     c.header('X-Accel-Buffering', 'no');
     return streamSSE(c, async (stream) => {
       const queue: string[] = [];
@@ -119,9 +123,11 @@ export function createApp({ db, publicDir, attachmentsDir, maxUploadBytes, teleg
             };
           });
           wake = null;
+          if (!allowed()) break;
           if (timedOut && !stream.aborted) await stream.write(': ping\n\n');
           continue;
         }
+        if (!allowed()) break;
         const payload = queue.shift()!;
         await stream.writeSSE({ data: payload });
       }
@@ -134,6 +140,7 @@ export function createApp({ db, publicDir, attachmentsDir, maxUploadBytes, teleg
   sprintRoutes(api, ctx);
   workspaceRoutes(api, ctx);
   telegramRoutes(api, ctx);
+  tokenRoutes(api, ctx);
   app.route('/api', api);
   app.all('/api/*', (c) => c.json({ error: 'not_found', message: 'Unknown API endpoint' }, 404));
 

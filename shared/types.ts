@@ -193,6 +193,26 @@ export interface Invite {
   expiresAt: number;
 }
 
+/** What a token may do: only read, or everything its owner can. */
+export type TokenAccess = 'read' | 'full';
+
+/** A personal API token as its owner sees it. The token itself is only shown when it is created. */
+export interface ApiToken {
+  id: ID;
+  name: string;
+  access: TokenAccess;
+  /** Last characters of the token, to tell tokens apart. */
+  hint: string;
+  createdAt: number;
+  /** null: never expires. */
+  expiresAt: number | null;
+  lastUsedAt: number | null;
+}
+
+export interface NewApiToken extends ApiToken {
+  token: string;
+}
+
 export interface Snapshot {
   workspace: Workspace;
   me: User;

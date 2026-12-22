@@ -1,7 +1,7 @@
 import type { Hono } from 'hono';
 import { HANDLE_RE, PROJECT_KEY_RE, STATUS_CATEGORIES } from '../../shared/constants';
 import type { Snapshot, Workspace } from '../../shared/types';
-import { hashPassword, requireAdmin, verifyPassword, type AppEnv } from '../auth';
+import { hashPassword, requireAdmin, requireSession, revokeAccess, verifyPassword, type AppEnv } from '../auth';
 import {
   loadAllTasks,
   loadTask,
@@ -264,6 +264,7 @@ export function workspaceRoutes(api: Hono<AppEnv>, ctx: Ctx) {
       if (db.get('SELECT 1 FROM users WHERE handle = ? AND id != ?', handle, me.id)) throw badRequest(`@${handle} is already taken`, 'conflict');
     }
     if (b.newPassword !== undefined) {
+      requireSession(c);
       const row = db.get<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = ?', me.id)!;
       const current = typeof b.currentPassword === 'string' ? b.currentPassword : '';
       if (!(await verifyPassword(current, row.password_hash))) throw badRequest('Current password is incorrect', 'wrong_password');
@@ -289,7 +290,7 @@ export function workspaceRoutes(api: Hono<AppEnv>, ctx: Ctx) {
     }
     db.run('UPDATE users SET role = ?, active = ? WHERE id = ?', role, active, target.id);
     if (!active) {
-      db.run('DELETE FROM sessions WHERE user_id = ?', target.id);
+      revokeAccess(db, target.id);
       hub.kick(target.id);
     }
     const user = toUser(db.get('SELECT * FROM users WHERE id = ?', target.id)!);
@@ -299,6 +300,7 @@ export function workspaceRoutes(api: Hono<AppEnv>, ctx: Ctx) {
 
   /** Creates a one-time password reset link for a member (there is no e-mail in a self-hosted setup). */
   api.post('/users/:id/reset', (c) => {
+    requireSession(c);
     requireAdmin(c);
     const target = db.get('SELECT id FROM users WHERE id = ?', c.req.param('id'));
     if (!target) throw notFound('User not found');
@@ -318,12 +320,14 @@ export function workspaceRoutes(api: Hono<AppEnv>, ctx: Ctx) {
   /* ------------------------------ invites ------------------------------ */
 
   api.get('/invites', (c) => {
+    requireSession(c);
     requireAdmin(c);
     const rows = db.all("SELECT * FROM invites WHERE kind = 'invite' AND expires_at > ? ORDER BY created_at DESC", now());
     return c.json(rows.map((r) => ({ token: r.token, kind: r.kind, role: r.role, userId: r.user_id, createdAt: r.created_at, expiresAt: r.expires_at })));
   });
 
   api.post('/invites', async (c) => {
+    requireSession(c);
     requireAdmin(c);
     const b = asBody(await c.req.json().catch(() => ({})));
     const role = b.role === undefined ? 'member' : oneOf(b.role, 'role', ['admin', 'member'] as const);
@@ -334,6 +338,7 @@ export function workspaceRoutes(api: Hono<AppEnv>, ctx: Ctx) {
   });
 
   api.delete('/invites/:token', (c) => {
+    requireSession(c);
     requireAdmin(c);
     db.run('DELETE FROM invites WHERE token = ?', c.req.param('token'));
     return c.json({ ok: true });

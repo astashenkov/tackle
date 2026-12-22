@@ -2,10 +2,10 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { Context, MiddlewareHandler } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
-import type { User } from '../shared/types';
+import type { NewApiToken, TokenAccess, User } from '../shared/types';
 import { config } from './config';
-import { toUser, type DB } from './db';
-import { HttpError, newToken, now } from './util';
+import { toApiToken, toUser, type DB } from './db';
+import { HttpError, newId, newToken, now } from './util';
 
 const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, len: number, opts: object) => Promise<Buffer>;
 const SCRYPT = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
@@ -70,14 +70,90 @@ export function sessionUser(c: Context, db: DB): User | null {
   return toUser(row);
 }
 
-export type AppEnv = { Variables: { user: User; clientId: string } };
+/* ------------------------------- API tokens ------------------------------- */
+
+/** Makes tokens easy to recognize, for people and for secret scanners. */
+const TOKEN_PREFIX = 'tackle_';
+/** "Last used" is precise enough to the minute: a busy script shouldn't cost a write per request. */
+const LAST_USED_STEP_MS = 60_000;
+
+/** Creates a token that acts as the user. Only its hash is stored, so this is the one time it can be shown. */
+export function createApiToken(db: DB, userId: string, input: { name: string; access: TokenAccess; expiresAt: number | null }): NewApiToken {
+  const token = TOKEN_PREFIX + newToken();
+  const tokenId = newId();
+  db.run(
+    'INSERT INTO api_tokens (id, token_hash, user_id, name, access, hint, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    tokenId,
+    sha256(token),
+    userId,
+    input.name,
+    input.access,
+    token.slice(-4),
+    now(),
+    input.expiresAt,
+  );
+  return { ...toApiToken(db.get('SELECT * FROM api_tokens WHERE id = ?', tokenId)!), token };
+}
+
+/** Signs a user out everywhere: browsers and scripts. */
+export function revokeAccess(db: DB, userId: string) {
+  db.run('DELETE FROM sessions WHERE user_id = ?', userId);
+  db.run('DELETE FROM api_tokens WHERE user_id = ?', userId);
+}
+
+/** The Tackle token a request carries. Other bearer tokens (say, from a sign-in proxy) are not ours to judge. */
+function bearerToken(c: Context): string | null {
+  const token = /^Bearer\s+(\S+)\s*$/i.exec(c.req.header('authorization') ?? '')?.[1];
+  return token?.startsWith(TOKEN_PREFIX) ? token : null;
+}
+
+const LIVE_TOKEN = 'u.active = 1 AND (k.expires_at IS NULL OR k.expires_at > ?)';
+
+function tokenUser(db: DB, token: string): { user: User; token: RequestToken } | null {
+  const row = db.get(
+    `SELECT u.*, k.id AS k_id, k.access AS k_access, k.last_used_at AS k_used FROM api_tokens k JOIN users u ON u.id = k.user_id
+     WHERE k.token_hash = ? AND ${LIVE_TOKEN}`,
+    sha256(token),
+    now(),
+  );
+  if (!row) return null;
+  if (now() - ((row.k_used as number | null) ?? 0) >= LAST_USED_STEP_MS) db.run('UPDATE api_tokens SET last_used_at = ? WHERE id = ?', now(), row.k_id);
+  return { user: toUser(row), token: { id: row.k_id as string, access: row.k_access as TokenAccess } };
+}
+
+/** Whether a token that has signed in earlier still works (for connections that stay open). */
+export function isTokenLive(db: DB, tokenId: string): boolean {
+  return !!db.get(`SELECT 1 FROM api_tokens k JOIN users u ON u.id = k.user_id WHERE k.id = ? AND ${LIVE_TOKEN}`, tokenId, now());
+}
+
+/* ------------------------------- middleware ------------------------------- */
+
+interface RequestToken {
+  id: string;
+  access: TokenAccess;
+}
+
+/** `token` is the API token the request came with, null for a signed-in browser. */
+export type AppEnv = { Variables: { user: User; token: RequestToken | null; clientId: string } };
 
 /** Rejects unauthenticated requests and exposes the current user as c.get('user'). */
 export function requireUser(db: DB): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
-    const user = sessionUser(c, db);
-    if (!user) throw new HttpError(401, 'unauthorized', 'Please sign in');
-    c.set('user', user);
+    const bearer = bearerToken(c);
+    if (bearer) {
+      const auth = tokenUser(db, bearer);
+      if (!auth) throw new HttpError(401, 'invalid_token', 'This API token is wrong, expired or revoked');
+      if (auth.token.access === 'read' && c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+        throw new HttpError(403, 'read_only', 'This API token can only read');
+      }
+      c.set('user', auth.user);
+      c.set('token', auth.token);
+    } else {
+      const user = sessionUser(c, db);
+      if (!user) throw new HttpError(401, 'unauthorized', 'Please sign in');
+      c.set('user', user);
+      c.set('token', null);
+    }
     c.set('clientId', c.req.header('x-client-id') ?? c.req.query('clientId') ?? '');
     await next();
   };
@@ -85,6 +161,14 @@ export function requireUser(db: DB): MiddlewareHandler<AppEnv> {
 
 export function requireAdmin(c: Context<AppEnv>) {
   if (c.get('user').role !== 'admin') throw new HttpError(403, 'forbidden', 'Only workspace admins can do that');
+}
+
+/**
+ * For everything that grants access: tokens, passwords, invite and reset links. An API token must
+ * not reach these, or whoever got hold of it could keep their access after it is revoked.
+ */
+export function requireSession(c: Context<AppEnv>) {
+  if (c.get('token')) throw new HttpError(403, 'session_required', 'API tokens can’t do that, sign in to Tackle instead');
 }
 
 /** Tiny fixed-window rate limiter for sign-in style endpoints. */
