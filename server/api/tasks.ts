@@ -1,10 +1,11 @@
-import type { Hono } from 'hono';
+import type { Context, Hono } from 'hono';
 import { CLOSED_CATEGORIES, extractMentions } from '../../shared/constants';
 import type { Activity, ActivityKind, Priority, StatusCategory, Task, TaskPatch, User } from '../../shared/types';
 import { archiveTasks } from '../archive';
 import type { AppEnv } from '../auth';
 import { loadTask, toActivity, toComment } from '../db';
 import { notify, usersByHandles, watchers, type Ctx } from '../notify';
+import { taskDescriber, taskId as resolveTask, taskIds, withIds } from '../refs';
 import {
   asBody,
   badRequest,
@@ -332,44 +333,63 @@ function setDeleted(ctx: Ctx, user: User, ids: string[], deleted: boolean, origi
 export function taskRoutes(api: Hono<AppEnv>, ctx: Ctx) {
   const { db, hub } = ctx;
 
+  /** API tokens get names next to the ids. The site has them already and gets tasks as they are. */
+  const present = (c: Context<AppEnv>, tasks: Task[]) => (c.get('token') ? tasks.map(taskDescriber(db)) : tasks);
+
+  /** A patch for one task, its names looked up in that task's project. */
+  const patchFor = (user: User, taskId: string, body: Record<string, unknown>) => {
+    const task = loadTask(db, taskId);
+    if (!task) throw notFound('Task not found');
+    const patch = withIds(db, user, body, task.projectId);
+    if (patch.projectId !== undefined && patch.projectId !== task.projectId) throw badRequest('A task can’t be moved to another project');
+    return parsePatch(patch);
+  };
+
   api.post('/tasks', async (c) => {
-    const task = createTask(ctx, c.get('user'), await c.req.json(), c.get('clientId'));
-    return c.json(task, 201);
+    const user = c.get('user');
+    const b = asBody(await c.req.json());
+    if (b.project === undefined && b.projectId === undefined) throw badRequest('project is required');
+    const task = createTask(ctx, user, withIds(db, user, b), c.get('clientId'));
+    return c.json(present(c, [task])[0], 201);
   });
 
   api.patch('/tasks/:id', async (c) => {
-    const patch = parsePatch(await c.req.json());
-    return c.json(updateTask(ctx, c.get('user'), c.req.param('id'), patch, c.get('clientId')));
+    const user = c.get('user');
+    const b = asBody(await c.req.json());
+    const taskId = resolveTask(db, c.req.param('id'));
+    const task = updateTask(ctx, user, taskId, patchFor(user, taskId, b), c.get('clientId'));
+    return c.json(present(c, [task])[0]);
   });
 
   api.post('/tasks/bulk', async (c) => {
     const b = asBody(await c.req.json());
-    const ids = idList(b.ids, 'ids', 500);
-    const patch = parsePatch(b.patch);
+    const ids = taskIds(db, b.ids, 500);
+    const patch = asBody(b.patch);
     if (patch.position !== undefined || patch.title !== undefined || patch.description !== undefined) {
       throw badRequest('Bulk updates cannot change title, description or position');
     }
-    const tasks = db.tx(() => ids.map((taskId) => updateTask(ctx, c.get('user'), taskId, patch, c.get('clientId'))));
-    return c.json(tasks);
+    const user = c.get('user');
+    const tasks = db.tx(() => ids.map((taskId) => updateTask(ctx, user, taskId, patchFor(user, taskId, patch), c.get('clientId'))));
+    return c.json(present(c, tasks));
   });
 
   api.post('/tasks/delete', async (c) => {
-    const ids = idList(asBody(await c.req.json()).ids, 'ids', 500);
+    const ids = taskIds(db, asBody(await c.req.json()).ids, 500);
     return c.json({ deleted: setDeleted(ctx, c.get('user'), ids, true, c.get('clientId')) });
   });
 
   api.post('/tasks/archive', async (c) => {
-    const ids = idList(asBody(await c.req.json()).ids, 'ids', 1000);
-    return c.json(archiveTasks(ctx, c.get('user'), ids, c.get('clientId')));
+    const ids = taskIds(db, asBody(await c.req.json()).ids, 1000);
+    return c.json(present(c, archiveTasks(ctx, c.get('user'), ids, c.get('clientId'))));
   });
 
   api.post('/tasks/restore', async (c) => {
-    const ids = idList(asBody(await c.req.json()).ids, 'ids', 500);
+    const ids = taskIds(db, asBody(await c.req.json()).ids, 500);
     return c.json({ restored: setDeleted(ctx, c.get('user'), ids, false, c.get('clientId')) });
   });
 
   api.get('/tasks/:id/timeline', (c) => {
-    const taskId = c.req.param('id');
+    const taskId = resolveTask(db, c.req.param('id'));
     if (!db.get('SELECT 1 FROM tasks WHERE id = ?', taskId)) throw notFound('Task not found');
     return c.json({
       comments: db.all('SELECT * FROM comments WHERE task_id = ? ORDER BY created_at', taskId).map(toComment),
@@ -399,7 +419,7 @@ export function taskRoutes(api: Hono<AppEnv>, ctx: Ctx) {
     const body = str(b.body, 'Comment', { min: 1, max: 50_000 });
     const commentId = b.id === undefined ? newId() : id(b.id, 'id');
     const comment = db.tx(() => {
-      const task = loadTask(db, c.req.param('id'));
+      const task = loadTask(db, resolveTask(db, c.req.param('id')));
       if (!task) throw notFound('Task not found');
       const recipients = watchers(db, task);
       const t = now();

@@ -32,6 +32,8 @@ Tackle is a lightweight issue tracker built for small teams and early-stage star
 
 **Telegram** — post to a team chat when a task moves to *In Review*, *Done* or *Canceled* (or any statuses you pick): the task number and title, its assignee and the assignee's latest comment, with "none" where something is missing. Set it up in *Settings → Integrations*: paste a token from [@BotFather](https://t.me/BotFather), add the bot to the group and press *Find* to pick it. A message goes out once a task has stayed in its new status for 10 seconds, so dragging a card back and forth posts nothing extra.
 
+**API** — do from a script whatever you can do in the browser: list, create and change tasks as `WEB-42`, `In Review` and `@alex`, no internal ids needed. Create a personal token in *Settings → API*, read only or with full access; see **[docs/API.md](docs/API.md)**.
+
 **Polish** — light and dark themes, English and Russian UI, bulk edit for multi-selected tasks, undo for deletions, copy task link / git branch name (`web-42-fix-login`), works on phones and can be added to the home screen.
 
 ## Quick start

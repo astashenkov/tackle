@@ -4,6 +4,7 @@ import type { Sprint, SprintStats, StatusCategory } from '../../shared/types';
 import type { AppEnv } from '../auth';
 import { loadTask, toSprint } from '../db';
 import type { Ctx } from '../notify';
+import { withIds } from '../refs';
 import { recordActivity } from './tasks';
 import { asBody, badRequest, date, id, newId, notFound, now, optStr, str } from '../util';
 
@@ -41,7 +42,7 @@ export function sprintRoutes(api: Hono<AppEnv>, ctx: Ctx) {
   const emit = (sprintId: string, origin: string) => hub.broadcast({ type: 'sprint.upsert', data: loadSprint(ctx, sprintId) }, origin);
 
   api.post('/sprints', async (c) => {
-    const b = asBody(await c.req.json());
+    const b = withIds(db, c.get('user'), asBody(await c.req.json()));
     const projectId = id(b.projectId, 'projectId');
     const startDate = date(b.startDate, 'startDate');
     const endDate = date(b.endDate, 'endDate');

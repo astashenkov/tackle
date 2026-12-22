@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
-import { ArrowDown, ArrowUp, Copy, Download, KeyRound, Link2, Plus, Search, Send, Trash2, UserX, UserCheck, Archive, ArchiveRestore, Pencil } from 'lucide-preact';
+import { ArrowDown, ArrowUp, Copy, Download, KeyRound, Link2, Plus, Search, Send, Trash2, UserX, UserCheck, Archive, ArchiveRestore, Pencil, BookOpen } from 'lucide-preact';
 import { STATUS_CATEGORIES, PALETTE } from '../../shared/constants';
-import type { Invite, Label, Role, Status, StatusCategory, TelegramChat, TelegramSettings } from '../../shared/types';
+import type { ApiToken, Invite, Label, NewApiToken, Role, Status, StatusCategory, TelegramChat, TelegramSettings, TokenAccess } from '../../shared/types';
 import { api, ApiError } from '../lib/api';
 import { relativeTime } from '../lib/date';
 import { lang, setLang, t } from '../lib/i18n';
@@ -30,7 +30,7 @@ import { openPopover } from '../components/Popover';
 import { copyText } from '../components/TaskPanel';
 import { toast } from '../components/Toasts';
 
-const TABS = ['profile', 'preferences', 'workspace', 'members', 'projects', 'labels', 'workflow', 'integrations', 'data'] as const;
+const TABS = ['profile', 'preferences', 'workspace', 'members', 'projects', 'labels', 'workflow', 'api', 'integrations', 'data'] as const;
 /** Tabs only admins see. */
 const ADMIN_TABS: readonly Tab[] = ['integrations', 'data'];
 type Tab = (typeof TABS)[number];
@@ -737,6 +737,153 @@ function Integrations() {
   );
 }
 
+/* ----------------------------------- api ----------------------------------- */
+
+const API_DOCS = 'https://github.com/astashenkov/tackle/blob/master/docs/API.md';
+/** Token lifetimes on offer, in days; '' never expires. */
+const LIFETIMES = ['30', '90', '365', ''] as const;
+
+const lifetimeLabel = (days: string) =>
+  days === '' ? t('settings.tokenNever') : days === '365' ? t('settings.tokenYear') : t('settings.tokenDays', { count: Number(days) });
+
+function ApiTokens() {
+  const [tokens, setTokens] = useState<ApiToken[]>([]);
+  const [name, setName] = useState('');
+  const [access, setAccess] = useState<TokenAccess>('read');
+  const [days, setDays] = useState<string>('90');
+  const [created, setCreated] = useState<NewApiToken | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => void api.get<ApiToken[]>('/tokens').then(setTokens).catch(reportError), []);
+
+  const create = async () => {
+    setBusy(true);
+    try {
+      const token = await api.post<NewApiToken>('/tokens', { name: name.trim(), access, expiresInDays: days === '' ? null : Number(days) });
+      const { token: _secret, ...listed } = token;
+      setTokens((list) => [listed, ...list]);
+      setCreated(token);
+      setName('');
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const revoke = async (token: ApiToken) => {
+    if (!(await confirm({ title: t('settings.tokenRevokeTitle', { name: token.name }), message: t('settings.tokenRevokeText'), confirmLabel: t('settings.revoke'), danger: true }))) return;
+    try {
+      await api.del(`/tokens/${token.id}`);
+      setTokens((list) => list.filter((x) => x.id !== token.id));
+      setCreated((c) => (c?.id === token.id ? null : c));
+    } catch (err) {
+      reportError(err);
+    }
+  };
+
+  const status = (token: ApiToken) =>
+    [
+      token.lastUsedAt ? t('settings.tokenUsed', { time: relativeTime(token.lastUsedAt) }) : t('settings.tokenUnused'),
+      token.expiresAt ? t('settings.expires', { time: relativeTime(token.expiresAt) }) : t('settings.tokenNoExpiry'),
+    ].join(' · ');
+
+  return (
+    <>
+      <Section title={t('settings.api')} description={t('settings.apiText')}>
+        <form
+          class="form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void create();
+          }}
+        >
+          <label class="field">
+            <span>{t('settings.tokenName')}</span>
+            <input
+              class="input"
+              name="token-name"
+              autocomplete="off"
+              maxLength={60}
+              placeholder={t('settings.tokenNameHint')}
+              value={name}
+              onInput={(e) => setName((e.target as HTMLInputElement).value)}
+            />
+          </label>
+          <div class="field-row">
+            <label class="field">
+              <span>{t('settings.tokenAccess')}</span>
+              <select class="input" name="token-access" value={access} onChange={(e) => setAccess((e.target as HTMLSelectElement).value as TokenAccess)}>
+                <option value="read">{t('settings.tokenAccess.read')}</option>
+                <option value="full">{t('settings.tokenAccess.full')}</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>{t('settings.tokenExpiry')}</span>
+              <select class="input" name="token-expiry" value={days} onChange={(e) => setDays((e.target as HTMLSelectElement).value)}>
+                {LIFETIMES.map((d) => (
+                  <option value={d}>{lifetimeLabel(d)}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div class="form-actions">
+            <button class="btn primary" disabled={!name.trim() || busy}>
+              <KeyRound size={14} />
+              {t('settings.tokenCreate')}
+            </button>
+          </div>
+        </form>
+        {created && (
+          <div class="new-token" role="status">
+            <strong>{t('settings.tokenOnce')}</strong>
+            <div class="new-token-value">
+              <code>{created.token}</code>
+              <button class="btn" onClick={() => copyText(created.token, t('settings.tokenCopied'))}>
+                <Copy size={14} />
+                {t('common.copy')}
+              </button>
+            </div>
+          </div>
+        )}
+        {tokens.length > 0 && (
+          <div class="table compact">
+            {tokens.map((token) => {
+              const expired = token.expiresAt !== null && token.expiresAt <= Date.now();
+              return (
+                <div class={`table-row${expired ? ' inactive' : ''}`} key={token.id}>
+                  <div class="grow member-info">
+                    <strong class="ellipsis">{token.name}</strong>
+                    <span class="muted">
+                      …{token.hint} · {status(token)}
+                    </span>
+                  </div>
+                  <span class="badge">{expired ? t('settings.tokenExpired') : t(`settings.tokenAccess.${token.access}`)}</span>
+                  <button class="icon-btn sm" title={t('settings.revoke')} onClick={() => revoke(token)}>
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Section>
+      <Section title={t('settings.apiExample')}>
+        <div class="form">
+          <p class="muted">{t('settings.apiExampleText')}</p>
+          <pre class="code-example">{`curl -H "Authorization: Bearer $TACKLE_TOKEN" \\\n  "${location.origin}/api/tasks?assignee=me"`}</pre>
+          <div>
+            <a class="btn" href={API_DOCS} target="_blank" rel="noreferrer">
+              <BookOpen size={14} />
+              {t('settings.apiDocs')}
+            </a>
+          </div>
+        </div>
+      </Section>
+    </>
+  );
+}
+
 /* ----------------------------------- data ----------------------------------- */
 
 function Data() {
@@ -783,6 +930,7 @@ export function Settings({ tab }: { tab: string }) {
           {current === 'projects' && <Projects />}
           {current === 'labels' && <Labels />}
           {current === 'workflow' && <Workflow />}
+          {current === 'api' && <ApiTokens />}
           {current === 'integrations' && <Integrations />}
           {current === 'data' && <Data />}
         </div>

@@ -193,6 +193,26 @@ export interface Invite {
   expiresAt: number;
 }
 
+/** What a token may do: only read, or everything its owner can. */
+export type TokenAccess = 'read' | 'full';
+
+/** A personal API token as its owner sees it. The token itself is only shown when it is created. */
+export interface ApiToken {
+  id: ID;
+  name: string;
+  access: TokenAccess;
+  /** Last characters of the token, to tell tokens apart. */
+  hint: string;
+  createdAt: number;
+  /** null: never expires. */
+  expiresAt: number | null;
+  lastUsedAt: number | null;
+}
+
+export interface NewApiToken extends ApiToken {
+  token: string;
+}
+
 export interface Snapshot {
   workspace: Workspace;
   me: User;
@@ -207,6 +227,37 @@ export interface Snapshot {
   serverTime: number;
   /** Largest file the server accepts, in bytes. */
   uploadLimit: number;
+}
+
+/**
+ * A task as API tokens get it: besides the ids, everything it refers to is spelled out in the form
+ * the API accepts back.
+ */
+export interface ApiTask extends Task {
+  /** "WEB-42" */
+  key: string;
+  /** Project key. */
+  project: string;
+  status: string;
+  /** Handles without the @. */
+  assignee: string | null;
+  reviewer: string | null;
+  creator: string | null;
+  sprint: string | null;
+  labels: string[];
+}
+
+export interface ApiTaskDetails extends ApiTask {
+  comments: (Comment & { author: string | null })[];
+  attachments: Attachment[];
+}
+
+export interface ApiTaskList {
+  tasks: ApiTask[];
+  /** How many tasks match in total. */
+  total: number;
+  limit: number;
+  offset: number;
 }
 
 /** Shape of a task patch accepted by PATCH /api/tasks/:id and POST /api/tasks/bulk. */

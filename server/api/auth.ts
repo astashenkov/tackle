@@ -1,7 +1,7 @@
 import type { Context, Hono } from 'hono';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { localizedDefaults, PALETTE, PROJECT_KEY_RE } from '../../shared/constants';
-import { endSession, hashPassword, RateLimiter, sessionUser, startSession, verifyPassword } from '../auth';
+import { endSession, hashPassword, RateLimiter, revokeAccess, sessionUser, startSession, verifyPassword } from '../auth';
 import { config } from '../config';
 import { toUser } from '../db';
 import type { Ctx } from '../notify';
@@ -159,7 +159,7 @@ export function authRoutes(app: Hono, ctx: Ctx) {
     const hash = await hashPassword(pass);
     db.tx(() => {
       db.run('UPDATE users SET password_hash = ? WHERE id = ?', hash, invite.user_id);
-      db.run('DELETE FROM sessions WHERE user_id = ?', invite.user_id);
+      revokeAccess(db, invite.user_id as string);
       db.run('DELETE FROM invites WHERE token = ?', token);
     });
     startSession(c, db, invite.user_id as string);

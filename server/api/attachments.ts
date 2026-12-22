@@ -5,6 +5,7 @@ import type { AppEnv } from '../auth';
 import { loadTask, toAttachment } from '../db';
 import { tooLarge } from '../files';
 import type { Ctx } from '../notify';
+import { taskId as resolveTask } from '../refs';
 import { badRequest, forbidden, id, newId, notFound, now } from '../util';
 import { recordActivity } from './tasks';
 
@@ -56,7 +57,7 @@ export function attachmentRoutes(api: Hono<AppEnv>, ctx: Ctx) {
    */
   api.post('/tasks/:id/attachments', async (c) => {
     const user = c.get('user');
-    const taskId = c.req.param('id');
+    const taskId = resolveTask(db, c.req.param('id'));
     const rawId = c.req.query('id');
     const attachmentId = rawId === undefined ? newId() : id(rawId, 'id');
     const name = cleanFileName(c.req.query('name') ?? '');

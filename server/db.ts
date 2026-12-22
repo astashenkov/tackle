@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import type { DatabaseSync, SQLInputValue, StatementSync } from 'node:sqlite';
 import type {
   Activity,
+  ApiToken,
   Attachment,
   Comment,
   Label,
@@ -183,6 +184,20 @@ export const MIGRATIONS: string[] = [
   `,
   /* 4: archive for done tasks */ `
   ALTER TABLE tasks ADD COLUMN archived_at INTEGER;
+  `,
+  /* 5: personal API tokens (only a hash of each, like sessions) */ `
+  CREATE TABLE api_tokens (
+    id TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    access TEXT NOT NULL,
+    hint TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER,
+    last_used_at INTEGER
+  );
+  CREATE INDEX api_tokens_user ON api_tokens(user_id);
   `,
 ];
 
@@ -389,6 +404,16 @@ export const toNotification = (r: R): Notification => ({
   data: JSON.parse(r.data),
   createdAt: r.created_at,
   readAt: r.read_at ?? null,
+});
+
+export const toApiToken = (r: R): ApiToken => ({
+  id: r.id,
+  name: r.name,
+  access: r.access,
+  hint: r.hint,
+  createdAt: r.created_at,
+  expiresAt: r.expires_at ?? null,
+  lastUsedAt: r.last_used_at ?? null,
 });
 
 /* ----------------------------- common queries ----------------------------- */

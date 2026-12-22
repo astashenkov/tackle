@@ -179,6 +179,7 @@ Ordered by value to a small team.
 | — | **Reviewer** ✅ | Done: a second person on a task who reviews the work. Notified like the assignee, has its own *My tasks → To review* tab, filter and `R` shortcut. |
 | — | **Archive** ✅ | Done: on the 1st of every month done and canceled tasks move to a per-project *Archive* grouped by month (`G` `A`), so the Done and Canceled columns only show this month's work. Both columns can also be archived by hand; reopening a task brings it back. |
 | — | **Telegram** ✅ | Done: a message to a team chat when a task moves to the chosen statuses (In Review, Done, Canceled by default) with its number, assignee and the assignee's latest comment. Set up by admins in *Settings → Integrations*; the bot token never leaves the server. |
+| — | **API tokens** ✅ | Done: personal tokens in *Settings → API* (read only or full access, optional expiry), a filtered task list, and task keys and names instead of ids in requests. Described in [API.md](API.md). |
 | 3 | **Notifications outside the app** | Browser notifications for new inbox items, and an optional daily email digest via SMTP. |
 | 4 | **Sub-tasks** | A parent link with a progress indicator. Checklists remain the lightweight option. |
 | 5 | **Saved views** | Share a filter set via the URL and pin it to the sidebar. |
@@ -186,7 +187,7 @@ Ordered by value to a small team.
 
 ## Later 💡
 
-- Personal API tokens and outgoing webhooks, then integrations: link tasks to GitHub/GitLab commits and PRs by task id in the branch name, which the "Copy git branch name" action already produces.
+- Outgoing webhooks and bot members, then integrations: link tasks to GitHub/GitLab commits and PRs by task id in the branch name, which the "Copy git branch name" action already produces.
 - Recurring tasks and due-date reminders.
 - Sprint velocity chart across completed sprints, and a cumulative flow chart.
 - An offline cache in IndexedDB with incremental sync (load only events since the last sync id) for larger workspaces.
