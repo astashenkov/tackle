@@ -13,6 +13,7 @@ import {
   toSprint,
   toStatus,
   toUser,
+  type DB,
 } from '../db';
 import type { Ctx } from '../notify';
 import {
@@ -35,6 +36,17 @@ export function workspaceInfo(ctx: Ctx): Workspace {
   return { name: ctx.db.getMeta('workspace_name') ?? 'Tackle' };
 }
 
+/** What tasks refer to: people, projects, statuses, labels and sprints. */
+export function directory(db: DB): Pick<Snapshot, 'users' | 'projects' | 'statuses' | 'labels' | 'sprints'> {
+  return {
+    users: db.all('SELECT * FROM users ORDER BY name COLLATE NOCASE').map(toUser),
+    projects: db.all('SELECT * FROM projects ORDER BY position, created_at').map(toProject),
+    statuses: db.all('SELECT * FROM statuses ORDER BY position').map(toStatus),
+    labels: db.all('SELECT * FROM labels ORDER BY name COLLATE NOCASE').map(toLabel),
+    sprints: db.all('SELECT * FROM sprints ORDER BY start_date, number').map(toSprint),
+  };
+}
+
 export function workspaceRoutes(api: Hono<AppEnv>, ctx: Ctx) {
   const { db, hub, files } = ctx;
 
@@ -45,11 +57,7 @@ export function workspaceRoutes(api: Hono<AppEnv>, ctx: Ctx) {
     const snapshot: Snapshot = {
       workspace: workspaceInfo(ctx),
       me,
-      users: db.all('SELECT * FROM users ORDER BY name COLLATE NOCASE').map(toUser),
-      projects: db.all('SELECT * FROM projects ORDER BY position, created_at').map(toProject),
-      statuses: db.all('SELECT * FROM statuses ORDER BY position').map(toStatus),
-      labels: db.all('SELECT * FROM labels ORDER BY name COLLATE NOCASE').map(toLabel),
-      sprints: db.all('SELECT * FROM sprints ORDER BY start_date, number').map(toSprint),
+      ...directory(db),
       tasks: loadAllTasks(db),
       attachments: db.all('SELECT * FROM attachments ORDER BY created_at').map(toAttachment),
       unread: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL', me.id)!.n,

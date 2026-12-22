@@ -2,7 +2,7 @@ import type { Hono } from 'hono';
 import { createApiToken, requireSession, type AppEnv } from '../auth';
 import { toApiToken } from '../db';
 import type { Ctx } from '../notify';
-import { asBody, int, notFound, now, oneOf, str } from '../util';
+import { asBody, int, notFound, oneOf, str } from '../util';
 
 /** Personal API tokens: everyone manages their own, from a signed-in browser. */
 export function tokenRoutes(api: Hono<AppEnv>, { db }: Ctx) {
@@ -17,8 +17,8 @@ export function tokenRoutes(api: Hono<AppEnv>, { db }: Ctx) {
     const name = str(b.name, 'Name', { min: 1, max: 60 });
     const access = oneOf(b.access, 'access', ['read', 'full'] as const);
     // null has to be spelled out: a token that never expires shouldn't happen by omission.
-    const days = b.expiresInDays === null ? null : int(b.expiresInDays, 'expiresInDays', 1, 3650);
-    const token = createApiToken(db, c.get('user').id, { name, access, expiresAt: days === null ? null : now() + days * 86_400_000 });
+    const expiresInDays = b.expiresInDays === null ? null : int(b.expiresInDays, 'expiresInDays', 1, 3650);
+    const token = createApiToken(db, c.get('user').id, { name, access, expiresInDays });
     return c.json(token, 201);
   });
 

@@ -78,9 +78,10 @@ const TOKEN_PREFIX = 'tackle_';
 const LAST_USED_STEP_MS = 60_000;
 
 /** Creates a token that acts as the user. Only its hash is stored, so this is the one time it can be shown. */
-export function createApiToken(db: DB, userId: string, input: { name: string; access: TokenAccess; expiresAt: number | null }): NewApiToken {
+export function createApiToken(db: DB, userId: string, input: { name: string; access: TokenAccess; expiresInDays: number | null }): NewApiToken {
   const token = TOKEN_PREFIX + newToken();
   const tokenId = newId();
+  const t = now();
   db.run(
     'INSERT INTO api_tokens (id, token_hash, user_id, name, access, hint, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     tokenId,
@@ -89,8 +90,8 @@ export function createApiToken(db: DB, userId: string, input: { name: string; ac
     input.name,
     input.access,
     token.slice(-4),
-    now(),
-    input.expiresAt,
+    t,
+    input.expiresInDays === null ? null : t + input.expiresInDays * 86_400_000,
   );
   return { ...toApiToken(db.get('SELECT * FROM api_tokens WHERE id = ?', tokenId)!), token };
 }

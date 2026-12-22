@@ -14,6 +14,7 @@ import { Telegram, type TelegramOptions } from './telegram';
 import { HttpError } from './util';
 import { attachmentRoutes } from './api/attachments';
 import { authRoutes } from './api/auth';
+import { readRoutes } from './api/read';
 import { taskRoutes } from './api/tasks';
 import { sprintRoutes } from './api/sprints';
 import { telegramRoutes } from './api/telegram';
@@ -135,6 +136,7 @@ export function createApp({ db, publicDir, attachmentsDir, maxUploadBytes, teleg
     });
   });
 
+  readRoutes(api, ctx);
   taskRoutes(api, ctx);
   attachmentRoutes(api, ctx);
   sprintRoutes(api, ctx);
