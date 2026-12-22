@@ -348,3 +348,35 @@ test('done and canceled tasks from past months wait in the archive', async ({ pa
   await page.locator('.page-header .tab', { hasText: 'Archive' }).click();
   await expect(page.locator('.row', { hasText: 'Session expires too early on Safari' })).toBeVisible();
 });
+
+test('create an API token, use it and revoke it', async ({ page, request }) => {
+  await login(page);
+  await page.goto('/settings/api');
+  await page.fill('input[name=token-name]', 'CI bot');
+  await page.locator('select[name=token-access]').selectOption('full');
+  await page.locator('.settings button.primary').click();
+
+  const token = await page.locator('.new-token code').innerText();
+  expect(token).toMatch(/^tackle_/);
+  const headers = { Authorization: `Bearer ${token}` };
+  const created = await request.post('/api/tasks', { headers, data: { project: 'WEB', title: 'Filed by a script', status: 'Todo', assignee: 'me' } });
+  expect(created.status()).toBe(201);
+  const { key } = await created.json();
+
+  // The token is gone for good after a reload, its row stays.
+  await page.reload();
+  const row = page.locator('.table-row', { hasText: 'CI bot' });
+  await expect(row).toContainText('Full access');
+  await expect(row).toContainText('used');
+  await expect(page.locator('.new-token')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText(token);
+
+  await page.goto(`/t/${key}`);
+  await expect(page.locator('.panel .panel-title')).toHaveValue('Filed by a script');
+
+  await page.goto('/settings/api');
+  await row.locator('button[title=Revoke]').click();
+  await page.locator('.modal button.danger').click();
+  await expect(row).toHaveCount(0);
+  expect((await request.get('/api/me', { headers })).status()).toBe(401);
+});

@@ -32,13 +32,15 @@ Public breakdowns of Linear's architecture consistently point at the same things
 - **Archive**: at midnight on the 1st (server time zone) done and canceled tasks closed in earlier months move to the project's Archive, so the Done and Canceled columns hold this month's work and nothing gets lost. Every closed task goes, running sprints included. The server catches up on start and re-checks hourly (a restored task from last month, a changed clock or time zone). The Done and Canceled columns can also be archived by hand at any time. Archived tasks remain in the snapshot, so links, search and sprint charts keep working; reopening one (moving it to a status that is neither done nor canceled) brings it back. Canceled tasks that are not archived yet are also hidden after 14 days ("Completed: Recent" in Display).
 - **Sprint completion** freezes the sprint's stats and moves unfinished work in one transaction.
 - **Attachments** are files on disk next to the database, named by a random id and served only to signed-in users. Uploads stream to disk under a size limit. Only types browsers show without running code (pictures, video, audio, PDF, text as plain text) open inline; everything else, SVG and HTML included, is downloaded, and responses carry a sandboxing CSP, so an uploaded page can't act as Tackle. Clients pick the attachment id, which lets a pasted screenshot be linked from a description before its upload has finished.
-- **Security**: scrypt password hashes, only token hashes stored for sessions, `HttpOnly` + `SameSite=Lax` cookies, a `Sec-Fetch-Site`/Origin check on writes that survives reverse proxies, a strict CSP, rate-limited sign-in, and a Markdown renderer that escapes everything and emits a fixed set of tags.
+- **API tokens** act as the person who created them and go through the same endpoints as the site. They can't grant access (create tokens, change passwords, make invite or reset links), so revoking a leaked one really ends it. Requests may use names instead of ids (`status: "In Review"`); `server/refs.ts` turns them into ids before validation, so the rest of the server only knows ids.
+- **Security**: scrypt password hashes, only token hashes stored for sessions and API tokens, `HttpOnly` + `SameSite=Lax` cookies, a `Sec-Fetch-Site`/Origin check on writes that survives reverse proxies, a strict CSP, rate-limited sign-in, and a Markdown renderer that escapes everything and emits a fixed set of tags.
 - **Accessibility & theming**: system/light/dark themes from one set of CSS tokens, focus trapping in dialogs, reduced-motion support, a screen-reader table behind the burndown chart. Chart colors were checked with a palette validator for contrast and color-vision deficiency separation.
 
 ## Data model
 
 ```
 users ─┬─ sessions
+       ├─ api_tokens
        └─ invites (invite links & password resets)
 projects ─┬─ sprints
           └─ tasks ─┬─ task_labels ── labels
